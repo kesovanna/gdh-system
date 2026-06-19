@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // ✅ លុបជួរ url = env("DATABASE_URL") ចេញពីទីនេះ
+}
+
+// ==========================================
+// Enums / ប្រភេទព័ត៌មានកំណត់ទុកជាមុន
+// ==========================================
+
+enum Role {
+  ADMIN
+  MANAGER
+  OFFICER
+  USER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum BeneficiaryCategory {
+  POOR_CITIZEN
+  VETERAN
+  ARMED_FORCES
+}
+
+enum ConcessionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum WorkflowStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum ActionType {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  FORWARDED
+  COMMENTED
+}
+
+enum DocType {
+  MEMO
+  PROPOSAL
+  REPORT
+  DIRECTIVE
+}
+
+// ==========================================
+// User & Auth
+// ==========================================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  role      Role     @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Administrative Workflow Relations
+  uploadedDocuments   Document[]           @relation("UploadedDocuments")
+  approvals           WorkflowApproval[]   @relation("UserApprovals")
+  history             WorkflowHistory[]    @relation("UserHistory")
+  departmentDocuments DepartmentDocument[] @relation("UploaderDocs")
+}
+
+// ==========================================
+// New Modules for Temporary Construction & Housing Docs
+// ==========================================
+
+model TemporaryConstruction {
+  id               String    @id @default(cuid())
+  photoUrl         String?
+  houseCode        String
+  husbandName      String
+  husbandDob       DateTime?
+  husbandId        String?
+  husbandPhone     String?
+  wifeName         String
+  wifeDob          DateTime?
+  wifeId           String?
+  wifePhone        String?
+  occupationSize   String // ទំហំកាន់កាប់
+  yearOccupied     Int
+  occupationStatus String // រស់នៅផ្ទាល់ ឬជួល
+  houseStatus      String // ថ្មី ចាស់ទ្រុឌទ្រោម មានតែដី
+  rentPrice        Float?
+  createdAt        DateTime  @default(now())
+
+  @@index([houseCode])
+}
+
+model DepartmentDocument {
+  id             String   @id @default(cuid())
+  title          String
+  documentNumber String?
+  fileUrl        String
+  uploaderId     String
+  uploader       User     @relation("UploaderDocs", fields: [uploaderId], references: [id])
+  createdAt      DateTime @default(now())
+
+  @@index([uploaderId])
+}
+
+// ==========================================
+// Core Modules
+// ==========================================
+
+model Beneficiary {
+  id             String           @id @default(cuid())
+  fullNameKh     String
+  fullNameEn     String
+  dateOfBirth    DateTime
+  gender         Gender
+  identityNumber String           @unique
+  contactNumber  String
+  address        String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  concessions    LandConcession[]
+
+  @@index([identityNumber])
+}
+
+model LandConcession {
+  id             String              @id @default(cuid())
+  concessionRef  String              @unique @default(nanoid())
+  identityNumber String // For tracking/denormalization
+  location       String
+  areaHectares   Decimal             @db.Decimal(12, 4)
+  category       BeneficiaryCategory
+  status         ConcessionStatus    @default(PENDING)
+  geometry       String?             @db.Text // Store GeoJSON
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  beneficiary   Beneficiary @relation(fields: [beneficiaryId], references: [id])
+  beneficiaryId String
+
+  @@index([beneficiaryId])
+  @@index([identityNumber])
+  @@index([status])
+}
+
+// ==========================================
+// Administrative Workflow Models
+// ==========================================
+
+model Document {
+  id      String         @id @default(cuid())
+  titleEn String
+  titleKm String
+  type    DocType
+  fileUrl String?
+  status  WorkflowStatus @default(DRAFT)
+
+  uploaderId String
+  uploader   User   @relation("UploadedDocuments", fields: [uploaderId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Workflow Relations
+  approvals WorkflowApproval[]
+  history   WorkflowHistory[]
+
+  @@index([uploaderId])
+  @@index([status])
+}
+
+model WorkflowApproval {
+  id String @id @default(cuid())
+
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  reviewerId String
+  reviewer   User   @relation("UserApprovals", fields: [reviewerId], references: [id])
+
+  status     WorkflowStatus @default(PENDING_REVIEW)
+  comments   String?
+  reviewedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([documentId])
+  @@index([reviewerId])
+  @@index([status])
+}
+
+model WorkflowHistory {
+  id String @id @default(cuid())
+
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  actorId String
+  actor   User   @relation("UserHistory", fields: [actorId], references: [id])
+
+  action ActionType
+  notes  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([documentId])
+  @@index([actorId])
+}
